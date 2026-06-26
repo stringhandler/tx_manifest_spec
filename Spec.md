@@ -1,11 +1,12 @@
-# SimplicityCompose Specification
+# Transaction Manifest Specification
 
 **Version:** 0.2.0  
 **Status:** Draft  
 **Chain:** Bitcoin / Liquid (Elements)
 
-> The previous version of this spec is archived as `Spec.v0.md`.  
-> This version is derived from the reference implementation in `tools/compose-wallet` and the canonical example in `example/lending/v1/lending.compose.json`.
+> This is the authoritative field reference for the transaction manifest format.
+> See [README.md](README.md) for an overview and [WALLET.md](WALLET.md) for the
+> wallet execution lifecycle. Worked examples live under `examples/`.
 
 ---
 
@@ -30,17 +31,17 @@
 
 ## 1. Overview
 
-A **compose file** is a JSON document that fully describes the lifecycle of a Simplicity-based smart contract on an Elements/Liquid chain. It defines:
+A **transaction manifest** is a JSON document that fully describes the lifecycle of a Simplicity-based smart contract on an Elements/Liquid chain. It defines:
 
-- The **classes** (contract types) and their typed **fields**. A class's fields are the contract's **compile-time parameters** — the values baked into its covenant scripts at deploy time. Field *values* are fixed per instance and stored in the [instance file](#12-instance-file), not in the compose file itself.
+- The **classes** (contract types) and their typed **fields**. A class's fields are the contract's **compile-time parameters** — the values baked into its covenant scripts at deploy time. Field *values* are fixed per instance and stored in the [instance file](#12-instance-file), not in the manifest itself.
 - The **methods** (actions) that can be executed against a live contract instance
 - The **inputs** consumed and **outputs** produced by each action
 - The **witnesses** required to satisfy Simplicity covenants
 - The **validation rules** enforced before a transaction is built
 
-A **tool** (such as compose-wallet) reads the compose file together with an instance file and a state file to build, sign, and broadcast Elements transactions.
+A **wallet** (or other conforming tool) reads the manifest together with an instance file and a state file to build, sign, and broadcast Elements transactions.
 
-> **A note on "compile params."** Earlier drafts of this format declared the contract's compile-time parameters in a dedicated top-level `compile_params` (or flat `params`) block. The canonical model — used by `example/lending/v1/lending.compose.json` — instead declares them as class **`fields`** (see [§4](#4-classes)). The top-level blocks are still accepted by the reference implementation for backward compatibility, but new files should use class fields. Note that `compile_params` *also* appears inside a UTXO type's `script` definition, where it means something different: a per-script map of `.simf` parameter name → field reference that wires class fields onto a covenant program's own parameters.
+> **A note on "compile params."** Earlier drafts of this format declared the contract's compile-time parameters in a dedicated top-level `compile_params` (or flat `params`) block. The canonical model — used by the `lending` example — instead declares them as class **`fields`** (see [§4](#4-classes)). The top-level blocks are still accepted for backward compatibility, but new manifests should use class fields. Note that `compile_params` *also* appears inside a UTXO type's `script` definition, where it means something different: a per-script map of `.simf` parameter name → field reference that wires class fields onto a covenant program's own parameters.
 
 ---
 
@@ -50,11 +51,11 @@ Three companion files form a contract instance:
 
 | File | Naming convention | Purpose |
 |------|-------------------|---------|
-| Compose file | `<name>.compose.json` | Protocol definition (static; shared across all instances) |
+| Manifest | `txmanifest.json` | Protocol definition (static; shared across all instances) |
 | Instance file | `<name>.instance.json` | Per-instance compile parameters and class field values |
 | State file | `<name>.state.json` | Live on-chain UTXO set for this instance |
 
-Tools should auto-derive instance and state file paths from the compose file path by replacing the `.compose.json` suffix.
+Tools should auto-derive instance and state file paths from the manifest's location, alongside the `txmanifest.json`.
 
 ---
 
@@ -62,7 +63,7 @@ Tools should auto-derive instance and state file paths from the compose file pat
 
 ```json
 {
-  "compose_version": "0.1.0",
+  "manifest_version": "0.1.0",
   "protocol": "simplicity-lending",
   "description": "...",
   "chain": "elements",
@@ -78,7 +79,7 @@ Tools should auto-derive instance and state file paths from the compose file pat
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `compose_version` | string | YES | Semver. Current value: `"0.1.0"` |
+| `manifest_version` | string | YES | Semver. Current value: `"0.1.0"` |
 | `protocol` | string | YES | Kebab-case protocol identifier (e.g. `"simplicity-lending"`) |
 | `description` | string | YES | Human-readable protocol description |
 | `chain` | string | NO | `"bitcoin"`, `"elements"`, or `"cross-chain"`. Default: `"elements"` |
@@ -590,7 +591,7 @@ If no `source` is specified, the tool prompts the user for the value.
 
 ## 11. Execution Model
 
-Tools execute a compose action in the following sequence:
+Tools execute a manifest action in the following sequence:
 
 ### Step 1 — Parameter Resolution
 

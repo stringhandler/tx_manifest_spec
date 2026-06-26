@@ -1,8 +1,8 @@
-# SimplicityCompose — Wallet Integration Guide
+# Transaction Manifest — Wallet Integration Guide
 
-**Audience:** Wallet implementors consuming compose files to build and sign transactions.
+**Audience:** Wallet implementors consuming transaction manifests to build and sign transactions.
 
-This document describes the execution lifecycle a wallet follows when executing an action from a compose file. Field definitions are not duplicated here; refer to `Spec.md` for the authoritative field reference.
+This document describes the execution lifecycle a wallet follows when executing an action from a manifest. Field definitions are not duplicated here; refer to `Spec.md` for the authoritative field reference.
 
 ---
 
@@ -69,7 +69,7 @@ Look up the error code (string key) in the top-level `errors` map to obtain the 
 
 Present the user with the final fee amount. If the user adjusts the fee rate, rerun from step 6. Signatures are not yet present at this point, so there is no witness-invalidation problem.
 
-Once the user confirms, construct the PSET. **This is the boundary between compose-level reasoning and standard Elements/Bitcoin wallet machinery.** A wallet that does not implement SimplicityCompose can receive the PSET from this point onwards and handle signing and broadcast normally.
+Once the user confirms, construct the PSET. **This is the boundary between manifest-level reasoning and standard Elements/Bitcoin wallet machinery.** A wallet that does not implement the transaction manifest format can receive the PSET from this point onwards and handle signing and broadcast normally.
 
 ### 11. Wallet signs
 
@@ -79,9 +79,9 @@ Populate witnesses into the PSET per the action's `witnesses` map. For each witn
 
 Execute the covenant scripts on all inputs against the signed PSET. This is a local simulation of on-chain script execution; it does not broadcast.
 
-A dry-run failure indicates a bug in the compose file or wallet implementation, **not a user error**. Surface it as an internal error with the relevant input index and script. Do not ask the user to retry.
+A dry-run failure indicates a bug in the manifest or wallet implementation, **not a user error**. Surface it as an internal error with the relevant input index and script. Do not ask the user to retry.
 
-This step is distinct from the compose validations in steps 7–8. Compose validations are pre-flight business-logic checks expressible without a full Simplicity interpreter. The dry-run is the final cryptographic and covenantal correctness check, confirming that the on-chain scripts will accept the constructed transaction.
+This step is distinct from the manifest validations in steps 7–8. Manifest validations are pre-flight business-logic checks expressible without a full Simplicity interpreter. The dry-run is the final cryptographic and covenantal correctness check, confirming that the on-chain scripts will accept the constructed transaction.
 
 ### 13. Broadcast
 
@@ -110,7 +110,7 @@ The following are **not** available at build time:
 
 ## Error Codes
 
-Error codes are `u16` values. The compose file's top-level `errors` field maps numeric codes to English-language descriptions:
+Error codes are `u16` values. The manifest's top-level `errors` field maps numeric codes to English-language descriptions:
 
 ```json
 "errors": {
@@ -121,13 +121,13 @@ Error codes are `u16` values. The compose file's top-level `errors` field maps n
 
 Both `on_validate` (step 7) and per-entry `validations` (step 8) produce error codes. The wallet looks up the code in `errors` and displays the description to the user.
 
-**Localisation.** Other locales are provided as separate JSON files sharing the same numeric keys — the compose file itself carries only the English descriptions. Wallet implementations that support multiple locales load the appropriate locale file and index into it by the same code.
+**Localisation.** Other locales are provided as separate JSON files sharing the same numeric keys — the manifest itself carries only the English descriptions. Wallet implementations that support multiple locales load the appropriate locale file and index into it by the same code.
 
 ---
 
 ## Notes on `provided_inputs`
 
-When a compose file arrives with a `provided_inputs` section (e.g. from a DEX front-end or counterparty):
+When a manifest arrives with a `provided_inputs` section (e.g. from a DEX front-end or counterparty):
 
 - Treat every entry in `provided_inputs.inputs` as fixed — do not prompt the user to select these UTXOs.
 - Treat every entry in `provided_inputs.params` as fixed — do not prompt the user for these values.
@@ -135,4 +135,4 @@ When a compose file arrives with a `provided_inputs` section (e.g. from a DEX fr
 - Validate all provided UTXOs against chain state before proceeding (step 3).
 - Validate pre-computed witnesses cryptographically before including them (step 11).
 
-`provided_inputs` data arrives from an untrusted source. See `Spec.md` Section 17 for the full security requirements.
+`provided_inputs` data arrives from an untrusted source. See `Spec.md` §12 (Instance File) for the `provided_inputs` structure and validation requirements.

@@ -69,7 +69,6 @@ an action.
 
 ```
 Spec.md          Current specification (draft)
-Spec.v0.md       Archived previous version
 WALLET.md        Wallet integration guide — the execution lifecycle
 examples/
   p2pk/          Hello-world: pay-to-public-key via a Simplicity checksig program
@@ -91,10 +90,15 @@ Schnorr signature. It is the best starting point for reading the format.
 
 ## Status
 
-**Draft.** The format and terminology are still evolving — the spec is being
-migrated to the "transaction manifest" naming, and content-addressed identifiers
-(for compact, verifiable transmission, including via QR) are planned. Expect
-breaking changes.
+**Draft.** The format is still evolving. Content-addressed identifiers (for
+compact, verifiable transmission, including via QR) are planned, and field names
+may still change. Expect breaking changes before a `1.0` release.
 
 The reference implementation that consumes these files lives in a separate
 repository.
+
+---
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
