@@ -135,4 +135,4 @@ When a manifest arrives with a `provided_inputs` section (e.g. from a DEX front-
 - Validate all provided UTXOs against chain state before proceeding (step 3).
 - Validate pre-computed witnesses cryptographically before including them (step 11).
 
-`provided_inputs` data arrives from an untrusted source. See `Spec.md` §12 (Instance File) for the `provided_inputs` structure and validation requirements.
+`provided_inputs` data arrives from an untrusted source. See `Spec.md` §13 (Instance File) for the `provided_inputs` structure and validation requirements.

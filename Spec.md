@@ -16,16 +16,17 @@
 2. [File Layout](#2-file-layout)
 3. [Top-Level Structure](#3-top-level-structure)
 4. [Classes](#4-classes)
-5. [Methods (Actions)](#5-methods-actions)
-6. [Inputs](#6-inputs)
-7. [Outputs](#7-outputs)
-8. [Witnesses](#8-witnesses)
-9. [Formula Language](#9-formula-language)
-10. [Source Types](#10-source-types)
-11. [Execution Model](#11-execution-model)
-12. [Instance File](#12-instance-file)
-13. [State File](#13-state-file)
-14. [Behavioral Rules and Invariants](#14-behavioral-rules-and-invariants)
+5. [UTXO Types](#5-utxo-types)
+6. [Methods (Actions)](#6-methods-actions)
+7. [Inputs](#7-inputs)
+8. [Outputs](#8-outputs)
+9. [Witnesses](#9-witnesses)
+10. [Formula Language](#10-formula-language)
+11. [Source Types](#11-source-types)
+12. [Execution Model](#12-execution-model)
+13. [Instance File](#13-instance-file)
+14. [State File](#14-state-file)
+15. [Behavioral Rules and Invariants](#15-behavioral-rules-and-invariants)
 
 ---
 
@@ -33,7 +34,7 @@
 
 A **transaction manifest** is a JSON document that fully describes the lifecycle of a Simplicity-based smart contract on an Elements/Liquid chain. It defines:
 
-- The **classes** (contract types) and their typed **fields**. A class's fields are the contract's **compile-time parameters** — the values baked into its covenant scripts at deploy time. Field *values* are fixed per instance and stored in the [instance file](#12-instance-file), not in the manifest itself.
+- The **classes** (contract types) and their typed **fields**. A class's fields are the contract's **compile-time parameters** — the values baked into its covenant scripts at deploy time. Field *values* are fixed per instance and stored in the [instance file](#13-instance-file), not in the manifest itself.
 - The **methods** (actions) that can be executed against a live contract instance
 - The **inputs** consumed and **outputs** produced by each action
 - The **witnesses** required to satisfy Simplicity covenants
@@ -68,6 +69,7 @@ Tools should auto-derive instance and state file paths from the manifest's locat
   "simplicity_hl_version": "0.8.0",
   "source": "path/to/contract.simf",
   "confidential_outputs": false,
+  "utxo_types": { ... },
   "classes": { ... },
   "actions": { ... },
   "errors": { ... },
@@ -83,9 +85,10 @@ Tools should auto-derive instance and state file paths from the manifest's locat
 | `chain` | string | NO | `"bitcoin"`, `"elements"`, or `"cross-chain"`. Default: `"elements"` |
 | `simplicity_hl_version` | string | NO | SimplicityHL compiler version required (e.g. `"0.8.0"`) |
 | `source` | string | NO | Relative path to the top-level `.simf` file |
-| `confidential_outputs` | boolean | NO | File-level default for output blinding. See [§7](#7-outputs). |
+| `confidential_outputs` | boolean | NO | File-level default for output blinding. See [§8](#8-outputs). |
+| `utxo_types` | object | NO | Map of UTXO type name → [UTXO type definition](#5-utxo-types). The covenant scripts outputs lock to and inputs spend. |
 | `classes` | object | NO | Map of class ID → [class definition](#4-classes) |
-| `actions` | object | NO | Map of action ID → [method definition](#5-methods-actions) (standalone actions not inside a class) |
+| `actions` | object | NO | Map of action ID → [method definition](#6-methods-actions) (standalone actions not inside a class) |
 | `errors` | object | NO | Map of u16 error code (as string key) → human-readable message |
 | `lifecycle` | object | NO | Documentation-only: named states, transitions, execution paths |
 
@@ -142,7 +145,89 @@ Fields declare the typed parameters of a class. Values are set by a constructor 
 
 ---
 
-## 5. Methods (Actions)
+## 5. UTXO Types
+
+A **UTXO type** names a covenant script that outputs lock to and inputs spend from. Each entry binds a human-readable name to a Simplicity program (`.simf`) and describes how that program's compile-time parameters are supplied.
+
+Inputs reference a UTXO type via `utxo_source` ([§7.1](#71-utxo-source)); outputs lock to one via `destination` ([§8.1](#81-destination)); the [state file](#14-state-file) tracks live UTXOs by their type name.
+
+```json
+{
+  "utxo_types": {
+    "pre_lock": {
+      "description": "Collateral held in the PreLockCovenant while the offer is open.",
+      "script": {
+        "type": "simplicity",
+        "source": "./pre_lock.simf"
+      },
+      "asset": "COLLATERAL_ASSET_ID",
+      "confidential": false
+    },
+    "p2pk": {
+      "description": "Schnorr-signature covenant keyed to a public key.",
+      "script": {
+        "type": "simplicity",
+        "source": "./p2pk.simf",
+        "compile_params": {
+          "PUB_KEY": "BORROWER_PUB_KEY"
+        }
+      },
+      "confidential": false
+    }
+  }
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `description` | string | NO | Human-readable purpose |
+| `script` | object | YES | The covenant program. See §5.1. |
+| `asset` | string | NO | Default asset locked in this UTXO type. Same syntax as the input `asset` field ([§7.2](#72-asset-field)); used as a selection/validation hint. |
+| `confidential` | boolean | NO | Per-type blinding default. Covenant outputs are always unblinded regardless (see [§8.2](#82-confidentiality)). |
+
+### 5.1 Script Definition
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `type` | string | YES | Covenant program type. Currently only `"simplicity"`. |
+| `source` | string | YES | Relative path to the `.simf` source file. |
+| `compile_params` | object | NO | Wires the program's own `.simf` parameters to manifest values. See §5.2. |
+
+### 5.2 Compile-Param Wiring
+
+A `.simf` program declares its own compile-time parameters using the names that appear in the Simplicity source. The `compile_params` map wires each of those program parameters to a manifest value, resolved when the covenant address is computed. Each **key** is a `.simf` parameter name; each **value** is an expression evaluated in the surrounding context.
+
+```json
+{
+  "compile_params": {
+    "PUB_KEY": "BORROWER_PUB_KEY",
+    "SCRIPT_HASH": "PRE_LOCK_COV_HASH",
+    "ASSET_AMOUNT": "1",
+    "WITH_ASSET_BURN": "true"
+  }
+}
+```
+
+On a UTXO type's own `script`, the available values are the class **`fields`** ([§4](#4-classes)) — a bare field name (e.g. `BORROWER_PUB_KEY`) resolves to that field's value from the instance file — and literals (e.g. `"1"`, `"true"`).
+
+`compile_params` may also be supplied **inline** at a reference site — on an input's `utxo_source` or an output's `destination` — when the value is known only per-action rather than fixed on the type:
+
+```json
+{
+  "destination": {
+    "utxo_type": "p2pk_output",
+    "compile_params": {
+      "PUB_KEY": "params.pubkey"
+    }
+  }
+}
+```
+
+Inline values are expressions in the action's context (`params.NAME`, `compile_params.NAME`, etc.; see [§10 Formula Language](#10-formula-language)). Inline `compile_params` supplement, and override, any declared on the UTXO type's own `script`.
+
+---
+
+## 6. Methods (Actions)
 
 A **method** (or **action**) is a single transaction recipe. It describes what UTXOs to consume, what outputs to create, what witnesses to provide, and any validation constraints.
 
@@ -166,15 +251,15 @@ Methods appear either inside `classes.<id>.methods` or at the top level under `a
 |-------|------|----------|-------------|
 | `description` | string | NO | Human-readable action purpose |
 | `is_constructor` | boolean | NO | If `true`, this action creates a new instance file. Default: `false` |
-| `params` | object | NO | Runtime action parameters. Map of name → [ParamDef](#53-paramdef). |
-| `inputs` | array | NO | Ordered list of [input descriptors](#6-inputs) |
-| `outputs` | array | NO | Ordered list of [output descriptors](#7-outputs) |
-| `validations` | array | NO | List of [validation rules](#52-validations) |
-| `on_pre_broadcast` | object | NO | [Hook block](#51-hook-blocks) executed after inputs are resolved, before PSET construction |
+| `params` | object | NO | Runtime action parameters. Map of name → [ParamDef](#63-paramdef). |
+| `inputs` | array | NO | Ordered list of [input descriptors](#7-inputs) |
+| `outputs` | array | NO | Ordered list of [output descriptors](#8-outputs) |
+| `validations` | array | NO | List of [validation rules](#62-validations) |
+| `on_pre_broadcast` | object | NO | [Hook block](#61-hook-blocks) executed after inputs are resolved, before PSET construction |
 | `on_post_broadcast` | object | NO | Hook block executed after broadcast (captures txids, etc.) |
-| `create_instance` | object | NO | Constructor only: defines the new instance. See §5.4. |
+| `create_instance` | object | NO | Constructor only: defines the new instance. See §6.4. |
 
-### 5.1 Hook Blocks
+### 6.1 Hook Blocks
 
 A hook block executes a series of `set` assignments in declaration order.
 
@@ -192,9 +277,9 @@ Assignments can target:
 - `params.NAME` — writes an action parameter
 - `args.NAME` — writes an argument value
 
-Expression syntax: see [§9 Formula Language](#9-formula-language).
+Expression syntax: see [§10 Formula Language](#10-formula-language).
 
-### 5.2 Validations
+### 6.2 Validations
 
 ```json
 {
@@ -219,7 +304,7 @@ Expression syntax: see [§9 Formula Language](#9-formula-language).
 
 Validations run **before** PSET construction. A failing validation aborts the action.
 
-### 5.3 ParamDef
+### 6.3 ParamDef
 
 Runtime action parameters are declared with:
 
@@ -237,9 +322,9 @@ Runtime action parameters are declared with:
 |-------|------|----------|-------------|
 | `type` | string | YES | Same type strings as §4.2 |
 | `description` | string | NO | Human-readable purpose |
-| `source` | object | NO | Auto-fill source. See [§10 Source Types](#10-source-types). If absent, user is prompted. |
+| `source` | object | NO | Auto-fill source. See [§11 Source Types](#11-source-types). If absent, user is prompted. |
 
-### 5.4 Constructor: `create_instance`
+### 6.4 Constructor: `create_instance`
 
 Present only on methods with `"is_constructor": true`.
 
@@ -268,9 +353,9 @@ Present only on methods with `"is_constructor": true`.
 - `"$params.NAME"` — action param value
 - `"$compile_params.NAME"` — compile param value
 - `"$inputs.ID.asset"` — asset ID of a resolved input
-- Inline tapleaf compute spec — see §5.5
+- Inline tapleaf compute spec — see §6.5
 
-### 5.5 Tapleaf Compute Spec
+### 6.5 Tapleaf Compute Spec
 
 Computes the **covenant script hash** (SHA256 of the scriptPubKey) for a Simplicity covenant, given a `.simf` file and resolved params.
 
@@ -296,7 +381,7 @@ Computes the **covenant script hash** (SHA256 of the scriptPubKey) for a Simplic
 
 ---
 
-## 6. Inputs
+## 7. Inputs
 
 An **input descriptor** declares a UTXO to be consumed by the transaction.
 
@@ -322,25 +407,26 @@ An **input descriptor** declares a UTXO to be consumed by the transaction.
 |-------|------|----------|-------------|
 | `id` | string | YES | Unique identifier within this action |
 | `description` | string | NO | Human-readable purpose |
-| `utxo_source` | string or object | YES | How to locate this UTXO. See §6.1. |
-| `asset` | string | NO | Required asset ID. See §6.2. |
-| `amount_sat` | number or object | NO | Required amount or constraint. See §6.3. |
+| `utxo_source` | string or object | YES | How to locate this UTXO. See §7.1. |
+| `asset` | string | NO | Required asset ID. See §7.2. |
+| `amount_sat` | number or object | NO | Required amount or constraint. See §7.3. |
 | `required_index` | integer | NO | Required transaction input index. Positive = absolute (0-based); negative = relative from end (-1 = last). |
 | `optional` | boolean | NO | If `true`, the transaction proceeds even if this UTXO is not found. Default: `false`. |
-| `issuance` | object | NO | Asset issuance spec. See §6.4. |
+| `issuance` | object | NO | Asset issuance spec. See §7.4. |
 | `on_resolved` | object | NO | Hook block executed after this input is resolved |
-| `witnesses` | object | NO | Per-input witness map. See [§8 Witnesses](#8-witnesses). |
+| `witnesses` | object | NO | Per-input witness map. See [§9 Witnesses](#9-witnesses). |
 
-### 6.1 UTXO Source
+### 7.1 UTXO Source
 
 | Value | Type | Description |
 |-------|------|-------------|
 | `"wallet"` | string | Any wallet-controlled UTXO (selected by asset + amount) |
 | `{"utxo_type": "name"}` | object | Covenant UTXO looked up from the state file by type name |
+| `{"utxo_type": "name", "compile_params": { ... }}` | object | As above, with inline compile-param values for the covenant. See [§5.2](#52-compile-param-wiring). |
 
-When `utxo_source` is a covenant type, the input's script is derived from the named UTXO type's script definition.
+When `utxo_source` is a covenant type, the input's script is derived from the named [UTXO type's](#5-utxo-types) script definition.
 
-### 6.2 Asset Field
+### 7.2 Asset Field
 
 | Value | Description |
 |-------|-------------|
@@ -349,7 +435,7 @@ When `utxo_source` is a covenant type, the input's script is derived from the na
 | `"compile_params.NAME"` | Resolved from a compile parameter |
 | `"$params.NAME"` | Resolved from an action parameter |
 
-### 6.3 Amount Field
+### 7.3 Amount Field
 
 | Form | Description |
 |------|-------------|
@@ -357,7 +443,7 @@ When `utxo_source` is a covenant type, the input's script is derived from the na
 | `"formula_expression"` | Formula evaluated to a u64 |
 | `{"min_amount": "expression"}` | Minimum acceptable amount (auto-selects a UTXO meeting this threshold) |
 
-### 6.4 Issuance
+### 7.4 Issuance
 
 Creates or reissues a Liquid asset as part of this input.
 
@@ -381,7 +467,7 @@ After resolution, the computed asset ID is accessible as `input_id.asset` in sub
 
 ---
 
-## 7. Outputs
+## 8. Outputs
 
 An **output descriptor** declares an output to be created by the transaction.
 
@@ -401,26 +487,27 @@ An **output descriptor** declares an output to be created by the transaction.
 |-------|------|----------|-------------|
 | `id` | string | YES | Unique identifier within this action |
 | `description` | string | NO | Human-readable purpose |
-| `destination` | string or object | YES | Where funds are sent. See §7.1. |
+| `destination` | string or object | YES | Where funds are sent. See §8.1. |
 | `amount_sat` | number or string | YES | Output amount in satoshis. Formula or literal. |
-| `asset` | string | YES | Asset ID. Same syntax as input `asset` field (§6.2). |
+| `asset` | string | YES | Asset ID. Same syntax as input `asset` field (§7.2). |
 | `required_index` | integer | NO | Required transaction output index (same semantics as input `required_index`) |
 | `optional` | boolean | NO | If `true`, output may be omitted. Default: `false`. |
-| `confidential` | boolean | NO | Whether to blind this output. See §7.2. |
+| `confidential` | boolean | NO | Whether to blind this output. See §8.2. |
 | `data` | string | NO | OP_RETURN payload. Formula using `concat(...)`. Only valid when `destination` is `{"type": "op_return"}`. |
 
-### 7.1 Destination
+### 8.1 Destination
 
 | Value | Type | Description |
 |-------|------|-------------|
 | `"wallet"` | string | Primary wallet receive address |
 | `"change"` | string | Wallet change address |
 | `"args.NAME"` | string | Address supplied as an action argument |
-| `{"utxo_type": "name"}` | object | Locks to the named covenant's P2TR address |
+| `{"utxo_type": "name"}` | object | Locks to the named [covenant's](#5-utxo-types) P2TR address |
+| `{"utxo_type": "name", "compile_params": { ... }}` | object | As above, with inline compile-param values for the covenant. See [§5.2](#52-compile-param-wiring). |
 | `{"script_hash": "compile_params.NAME"}` | object | Raw 32-byte script hash from a compile param |
 | `{"type": "op_return"}` | object | OP_RETURN output (asset destroyed) |
 
-### 7.2 Confidentiality
+### 8.2 Confidentiality
 
 Output blinding is resolved in this precedence order:
 
@@ -432,7 +519,7 @@ Output blinding is resolved in this precedence order:
 
 ---
 
-## 8. Witnesses
+## 9. Witnesses
 
 Witnesses appear in the `witnesses` field of an input descriptor. Each key is the SimplicityHL witness name as it appears in the `.simf` source; each value is a **witness spec** describing how to produce the witness value.
 
@@ -453,14 +540,14 @@ Witnesses appear in the `witnesses` field of an input descriptor. Each key is th
 }
 ```
 
-### 8.1 Common Fields
+### 9.1 Common Fields
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `type` | string | YES | Witness type. See §8.2. |
+| `type` | string | YES | Witness type. See §9.2. |
 | `description` | string | NO | Human-readable purpose |
 
-### 8.2 Witness Types
+### 9.2 Witness Types
 
 #### `"simplicityhl"` — Static SimplicityHL value
 
@@ -522,11 +609,11 @@ If the public key does not match any known path, the tool errors with the actual
 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
-| `expr` | string | YES | Formula expression evaluated to produce the witness value. See §9. |
+| `expr` | string | YES | Formula expression evaluated to produce the witness value. See §10. |
 
 ---
 
-## 9. Formula Language
+## 10. Formula Language
 
 Formulas are string expressions evaluated by the tool at transaction build time. They appear in:
 - Output `amount_sat`
@@ -535,7 +622,7 @@ Formulas are string expressions evaluated by the tool at transaction build time.
 - Hook `set` values
 - Witness `expr`
 
-### 9.1 Operators
+### 10.1 Operators
 
 | Operator | Description |
 |----------|-------------|
@@ -544,7 +631,7 @@ Formulas are string expressions evaluated by the tool at transaction build time.
 | `&&`, `\|\|`, `!` | Boolean logic |
 | `(`, `)` | Grouping |
 
-### 9.2 References
+### 10.2 References
 
 | Syntax | Description |
 |--------|-------------|
@@ -556,7 +643,7 @@ Formulas are string expressions evaluated by the tool at transaction build time.
 | `input_id.present` | Boolean — whether an optional input was found |
 | `output_id.amount_sat` | Satoshi amount of a constructed output (post-construction only) |
 
-### 9.3 Functions
+### 10.3 Functions
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
@@ -566,7 +653,7 @@ Formulas are string expressions evaluated by the tool at transaction build time.
 
 ---
 
-## 10. Source Types
+## 11. Source Types
 
 A `source` object on a `ParamDef` tells the tool how to auto-fill that parameter without user input.
 
@@ -587,7 +674,7 @@ If no `source` is specified, the tool prompts the user for the value.
 
 ---
 
-## 11. Execution Model
+## 12. Execution Model
 
 Tools execute a manifest action in the following sequence:
 
@@ -674,7 +761,7 @@ Before final signing, the tool constructs a mock transaction and executes the Si
 
 ---
 
-## 12. Instance File
+## 13. Instance File
 
 The instance file persists the compile-time parameters for a specific deployed contract instance. It is created by a constructor action and read by all subsequent actions.
 
@@ -718,7 +805,7 @@ The instance file persists the compile-time parameters for a specific deployed c
 
 ---
 
-## 13. State File
+## 14. State File
 
 The state file tracks the live on-chain UTXO set for a contract instance. It is updated after every successfully broadcast action.
 
@@ -758,7 +845,7 @@ The state file tracks the live on-chain UTXO set for a contract instance. It is 
 
 ---
 
-## 14. Behavioral Rules and Invariants
+## 15. Behavioral Rules and Invariants
 
 ### Ordering
 
