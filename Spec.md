@@ -41,8 +41,6 @@ A **transaction manifest** is a JSON document that fully describes the lifecycle
 
 A **wallet** (or other conforming tool) reads the manifest together with an instance file and a state file to build, sign, and broadcast Elements transactions.
 
-> **A note on "compile params."** Earlier drafts of this format declared the contract's compile-time parameters in a dedicated top-level `compile_params` (or flat `params`) block. The canonical model — used by the `lending` example — instead declares them as class **`fields`** (see [§4](#4-classes)). The top-level blocks are still accepted for backward compatibility, but new manifests should use class fields. Note that `compile_params` *also* appears inside a UTXO type's `script` definition, where it means something different: a per-script map of `.simf` parameter name → field reference that wires class fields onto a covenant program's own parameters.
-
 ---
 
 ## 2. File Layout

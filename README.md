@@ -94,8 +94,8 @@ Schnorr signature. It is the best starting point for reading the format.
 compact, verifiable transmission, including via QR) are planned, and field names
 may still change. Expect breaking changes before a `1.0` release.
 
-The reference implementation that consumes these files lives in a separate
-repository.
+An example wallet that consumes these files lives in a separate repository:
+[txmanifest-wallet](https://github.com/stringhandler/txmanifest-wallet).
 
 ---
 
