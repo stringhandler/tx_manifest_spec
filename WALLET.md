@@ -26,16 +26,16 @@ For each input in the action's `inputs` array, attempt to auto-select a UTXO sat
 - User may opt into auto-select depending on wallet implementation.
 - Validate each `provided_inputs` UTXO against chain state: confirm it is unspent and its `script_pubkey` matches the expected script.
 
-### 4. `on_input_resolved` hooks run
+### 4. Hooks run (input `on_resolved`, then method `on_pre_broadcast`)
 
-Execute all hooks declared in `hooks.on_input_resolved`, in declaration order (the order they appear in the file). This is the only ordering guarantee.
+After each input is resolved, execute that input's `on_resolved` hook (if present). Once all inputs are resolved, execute the action's method-level `on_pre_broadcast` hook. Hooks run in declaration order — the order they appear in the file.
 
-Each hook is keyed by input id and runs a SimplicityHL program that sets one or more `compile_params.DERIVED_PARAM` values. The execution context available to each hook:
+Each hook is a `set` block: a map of target → expression in the formula language (not SimplicityHL). Targets are typically `compile_params.NAME` (write a compile parameter), `params.NAME`, or `args.NAME`. The execution context available to each hook:
 
-- Resolved input outpoints (txid, vout), amounts, and assets for all inputs resolved so far.
-- All `compile_params` set to date, including values set by earlier hooks in the same pass.
+- Resolved input outpoints (txid, vout), amounts, and assets for all inputs resolved so far. Inside an input's own `on_resolved`, the bare keyword `asset` resolves to that input's (possibly newly issued) asset ID.
+- All `compile_params` set so far, including values set by earlier hooks in the same pass.
 
-All hooks must complete before any validation runs. Subsequent validations and output formulas may depend on the derived params set here.
+All hooks must complete before any validation runs. Subsequent validations and output formulas may depend on the values set here.
 
 **On-chain context jets** (`current_index`, `input_script_hash`, etc.) are **not** available at build time. Those jets execute only during on-chain script evaluation, not during transaction construction.
 
@@ -47,51 +47,46 @@ Build the transaction outputs from the action's `outputs` array. Evaluate each `
 
 Estimate the transaction fee or prompt the user for a fee rate. Apply the fee to the transaction, adjusting any `"change"` output accordingly.
 
-### 7. `on_validate` hook runs (if present)
-
-If the action declares an `on_validate` hook, run the full SimplicityHL program against the current transaction state. The program returns `Option<u16>`:
-
-- `None` — validation passes; continue.
-- `Some(n)` — validation fails with error code `n`; look up `n` in the top-level `errors` map and surface the description to the user. Flow returns to step 3.
-
-### 8. 1-liner validations run
+### 7. Validations run
 
 Execute each entry in the action's `validations` array, in declaration order. Each validation evaluates its `rule` against the current transaction state.
 
-- A failing `arithmetic` or `simplicity_hl` validation produces an error code from the entry's `error.code` field.
-- A failing `utxo_exists` validation produces the same.
+- An `arithmetic` rule fails when its `expr` does not evaluate to `true`.
+- A `utxo_exists` rule fails when the named `utxo_type` has no live entry in the state file.
 
-### 9. On any validation error
+A failing validation aborts the action and reports the entry's `error` (see [Error Reporting](#error-reporting)).
 
-Look up the error code (string key) in the top-level `errors` map to obtain the English-language description. Surface this to the user. The user adjusts their inputs or params and flow returns to step 3.
+### 8. On any validation error
 
-### 10. Fee review / adjustment → PSET created
+Surface the failing validation's `error.message` to the user. The user adjusts their inputs or params and flow returns to step 3.
+
+### 9. Fee review / adjustment → PSET created
 
 Present the user with the final fee amount. If the user adjusts the fee rate, rerun from step 6. Signatures are not yet present at this point, so there is no witness-invalidation problem.
 
 Once the user confirms, construct the PSET. **This is the boundary between manifest-level reasoning and standard Elements/Bitcoin wallet machinery.** A wallet that does not implement the transaction manifest format can receive the PSET from this point onwards and handle signing and broadcast normally.
 
-### 11. Wallet signs
+### 10. Wallet signs
 
-Populate witnesses into the PSET per the action's `witnesses` map. For each witness descriptor, produce the required data (signatures, preimages, SimplicityHL-typed values, etc.) as specified by the `source` type. Pre-computed witnesses from `provided_inputs.witnesses` are included verbatim.
+Populate witnesses into the PSET per each input's `witnesses` map. For each witness descriptor, produce the required data (signatures, preimages, SimplicityHL-typed values, etc.) as specified by the `source` type. Pre-computed witnesses from `provided_inputs.witnesses` are included verbatim.
 
-### 12. Simplicity dry-run
+### 11. Simplicity dry-run
 
 Execute the covenant scripts on all inputs against the signed PSET. This is a local simulation of on-chain script execution; it does not broadcast.
 
 A dry-run failure indicates a bug in the manifest or wallet implementation, **not a user error**. Surface it as an internal error with the relevant input index and script. Do not ask the user to retry.
 
-This step is distinct from the manifest validations in steps 7–8. Manifest validations are pre-flight business-logic checks expressible without a full Simplicity interpreter. The dry-run is the final cryptographic and covenantal correctness check, confirming that the on-chain scripts will accept the constructed transaction.
+This step is distinct from the manifest validations in step 7. Manifest validations are pre-flight business-logic checks expressible without a full Simplicity interpreter. The dry-run is the final cryptographic and covenantal correctness check, confirming that the on-chain scripts will accept the constructed transaction.
 
-### 13. Broadcast
+### 12. Broadcast
 
 Finalise and extract the transaction from the PSET. Broadcast to the network, or hand off to an external broadcast service.
 
 ---
 
-## Execution Context for SimplicityHL Code
+## Execution Context for Build-Time Expressions
 
-The following are available to all SimplicityHL code at build time (hooks and validations):
+The following are available to all build-time expressions (hook `set` values and validation rules):
 
 | Available | Description |
 |---|---|
@@ -108,20 +103,18 @@ The following are **not** available at build time:
 
 ---
 
-## Error Codes
+## Error Reporting
 
-Error codes are `u16` values. The manifest's top-level `errors` field maps numeric codes to English-language descriptions:
+A failing validation (step 7) reports its `error` object:
 
 ```json
-"errors": {
-  "1001": "Collateral amount is below the minimum required for this loan.",
-  "1002": "Loan has not yet expired; liquidation is not permitted."
+"error": {
+  "code": "TIMELOCK_NOT_ELAPSED",
+  "message": "Loan has not yet expired; liquidation is not permitted."
 }
 ```
 
-Both `on_validate` (step 7) and per-entry `validations` (step 8) produce error codes. The wallet looks up the code in `errors` and displays the description to the user.
-
-**Localisation.** Other locales are provided as separate JSON files sharing the same numeric keys — the manifest itself carries only the English descriptions. Wallet implementations that support multiple locales load the appropriate locale file and index into it by the same code.
+`code` is a short symbolic identifier for programmatic handling; `message` is the human-readable text the wallet surfaces to the user. Both are optional — when `error` is omitted, the wallet falls back to a generic message naming the failed validation's `id`.
 
 ---
 
@@ -133,6 +126,6 @@ When a manifest arrives with a `provided_inputs` section (e.g. from a DEX front-
 - Treat every entry in `provided_inputs.params` as fixed — do not prompt the user for these values.
 - Include every entry in `provided_inputs.witnesses` verbatim in the PSET — do not re-derive or overwrite.
 - Validate all provided UTXOs against chain state before proceeding (step 3).
-- Validate pre-computed witnesses cryptographically before including them (step 11).
+- Validate pre-computed witnesses cryptographically before including them (step 10).
 
 `provided_inputs` data arrives from an untrusted source. See `Spec.md` §13 (Instance File) for the `provided_inputs` structure and validation requirements.

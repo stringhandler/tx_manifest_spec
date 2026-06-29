@@ -72,7 +72,6 @@ Tools should auto-derive instance and state file paths from the manifest's locat
   "utxo_types": { ... },
   "classes": { ... },
   "actions": { ... },
-  "errors": { ... },
   "lifecycle": { ... }
 }
 ```
@@ -82,14 +81,13 @@ Tools should auto-derive instance and state file paths from the manifest's locat
 | `manifest_version` | string | YES | Semver. Current value: `"0.1.0"` |
 | `protocol` | string | YES | Kebab-case protocol identifier (e.g. `"simplicity-lending"`) |
 | `description` | string | YES | Human-readable protocol description |
-| `chain` | string | NO | `"bitcoin"`, `"elements"`, or `"cross-chain"`. Default: `"elements"` |
+| `chain` | string | NO | `"bitcoin"`, `"elements"`, `"liquid"`, or `"cross-chain"`. `"liquid"` and `"elements"` denote the same network. Default: `"elements"` |
 | `simplicity_hl_version` | string | NO | SimplicityHL compiler version required (e.g. `"0.8.0"`) |
 | `source` | string | NO | Relative path to the top-level `.simf` file |
 | `confidential_outputs` | boolean | NO | File-level default for output blinding. See [§8](#8-outputs). |
 | `utxo_types` | object | NO | Map of UTXO type name → [UTXO type definition](#5-utxo-types). The covenant scripts outputs lock to and inputs spend. |
 | `classes` | object | NO | Map of class ID → [class definition](#4-classes) |
 | `actions` | object | NO | Map of action ID → [method definition](#6-methods-actions) (standalone actions not inside a class) |
-| `errors` | object | NO | Map of u16 error code (as string key) → human-readable message |
 | `lifecycle` | object | NO | Documentation-only: named states, transitions, execution paths |
 
 ---
@@ -285,10 +283,16 @@ Expression syntax: see [§10 Formula Language](#10-formula-language).
 {
   "validations": [
     {
-      "id": "check_expiry",
-      "type": "arithmetic",
-      "expr": "compile_params.LOAN_EXPIRATION_TIME < params.CURRENT_BLOCK_HEIGHT",
-      "error": "Loan has not yet expired"
+      "id": "expiry_reached",
+      "description": "Current block height must be >= LOAN_EXPIRATION_TIME.",
+      "rule": {
+        "type": "arithmetic",
+        "expr": "current_block_height >= compile_params.LOAN_EXPIRATION_TIME"
+      },
+      "error": {
+        "code": "TIMELOCK_NOT_ELAPSED",
+        "message": "Loan has not yet expired. Cannot liquidate before LOAN_EXPIRATION_TIME."
+      }
     }
   ]
 }
@@ -297,10 +301,19 @@ Expression syntax: see [§10 Formula Language](#10-formula-language).
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `id` | string | YES | Unique identifier for this validation |
+| `description` | string | NO | Human-readable purpose |
+| `rule` | object | YES | The check to run. See below. |
+| `error` | object | NO | Reported when the rule fails. `{ "code": string, "message": string }`. |
+
+**`rule` object:**
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
 | `type` | string | YES | `"arithmetic"` (expression must be truthy) or `"utxo_exists"` (state file check) |
 | `expr` | string | YES (arithmetic) | Formula expression that must evaluate to `true` |
 | `utxo_type` | string | YES (utxo_exists) | Name of a UTXO type that must have at least one live entry |
-| `error` | string | NO | Error message shown when validation fails |
+
+`error.code` is a short symbolic identifier (e.g. `"AMOUNT_MISMATCH"`); `error.message` is the human-readable text shown to the user.
 
 Validations run **before** PSET construction. A failing validation aborts the action.
 
@@ -337,7 +350,9 @@ Present only on methods with `"is_constructor": true`.
       "PRE_LOCK_COV_HASH": {
         "lang": "tapleaf",
         "simf": "scripts/pre_lock.simf",
-        "params": { "BORROWER_PUB_KEY": "compile_params.BORROWER_PUB_KEY" }
+        "params": {
+          "BORROWER_PUB_KEY": { "type": "pubkey", "value": "BORROWER_PUB_KEY" }
+        }
       }
     }
   }
@@ -364,7 +379,8 @@ Computes the **covenant script hash** (SHA256 of the scriptPubKey) for a Simplic
   "lang": "tapleaf",
   "simf": "scripts/pre_lock.simf",
   "params": {
-    "BORROWER_PUB_KEY": "compile_params.BORROWER_PUB_KEY"
+    "BORROWER_PUB_KEY": { "type": "pubkey", "value": "BORROWER_PUB_KEY" },
+    "LENDING_COV_HASH": { "type": "bytes32", "value": "LENDING_COV_HASH" }
   },
   "depends_on": ["OTHER_FIELD"]
 }
@@ -374,8 +390,15 @@ Computes the **covenant script hash** (SHA256 of the scriptPubKey) for a Simplic
 |-------|------|----------|-------------|
 | `lang` | string | YES | Must be `"tapleaf"` |
 | `simf` | string | YES | Relative path to the `.simf` source file |
-| `params` | object | YES | Map of param name → expression. Values are expressions in the current context. |
+| `params` | object | YES | Map of `.simf` parameter name → value object. See below. |
 | `depends_on` | array | NO | Other field names this computation depends on (for ordering) |
+
+Each `params` entry is an object:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `value` | string | YES | A class field name (resolves to that field's value) or a string literal (e.g. `"1"`, `"true"`). |
+| `type` | string | NO | Manifest type of the value (§4.2). If omitted, inferred from the class field of the same name. |
 
 **Circular dependency resolution:** When tapleaf compute specs form a dependency cycle (common when each covenant checks the other's hash), the tool seeds circular params with 32 zero bytes and iterates until convergence.
 
@@ -713,7 +736,7 @@ Execute `on_pre_broadcast.set` assignments in declaration order. All inputs are 
 
 ### Step 5 — Validations
 
-Evaluate all validation rules. Any failure aborts the action with the rule's `error` message.
+Evaluate all validation rules. Any failure aborts the action and surfaces the failing validation's `error.message`.
 
 ### Step 6 — Output Construction
 

@@ -52,10 +52,10 @@ specific to a single deployed contract and evolve as it is used.
   - **Outputs** produced (destinations, assets, and amount formulas),
   - **Witnesses** — the signatures, preimages, and typed values needed to
     satisfy each covenant,
-  - **Validations** — business-logic checks run before a transaction is built.
+  - **Validations** — business-logic checks run before a transaction is built,
+    each carrying an `error` (`code` + `message`) surfaced when it fails.
 - **UTXO types** — the covenant scripts (`.simf` programs) that outputs are
   locked to, and how class fields are wired onto each program's parameters.
-- **Errors** — numeric codes mapped to human-readable messages.
 - **Lifecycle** — documentation of named states, transitions, and execution
   paths.
 
